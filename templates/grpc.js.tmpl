@@ -1,0 +1,287 @@
+import grpc from 'k6/net/grpc';
+import { check, sleep } from 'k6';
+import { Rate, Trend, Counter } from 'k6/metrics';
+
+// Note: This uses k6's built-in gRPC support (experimental)
+// For extended gRPC features, build k6 with: xk6 build --with github.com/szkiba/xk6-grpc@latest
+
+// Custom metrics
+const errorRate = new Rate('grpc_errors');
+const requestDuration = new Trend('grpc_request_duration');
+const requestCount = new Counter('grpc_requests');
+const streamMessageCount = new Counter('stream_messages');
+
+// Test configuration
+export const options = {
+  {{- if .Stages}}
+  stages: [
+    {{- range .Stages}}
+    { duration: '{{.Duration}}', target: {{.Target}} },
+    {{- end}}
+  ],
+  {{- else}}
+  vus: {{.VUs}},
+  duration: '{{.Duration}}',
+  {{- end}}
+  {{- if .Thresholds}}
+  thresholds: {
+    {{- range $key, $value := .Thresholds}}
+    '{{$key}}': [{{range $i, $v := $value}}{{if $i}}, {{end}}'{{$v}}'{{end}}],
+    {{- end}}
+  },
+  {{- else}}
+  thresholds: {
+    'grpc_req_duration': ['p(95)<500', 'p(99)<1000'],
+    'grpc_errors': ['rate<0.1'],
+    'grpc_requests': ['count>0'],
+  },
+  {{- end}}
+};
+
+const client = new grpc.Client();
+
+{{- if .Target.ProtoFile}}
+// Load proto file (if provided)
+client.load(['{{.Target.ProtoFile}}'], '{{.Target.Service}}.proto');
+{{- end}}
+
+export default function () {
+  // Connect to gRPC server
+  const connectOptions = {
+    plaintext: {{if .Target.GRPCUseTLS}}false{{else}}true{{end}}, // TLS configuration
+    {{- if .Options}}
+    {{- if .Options.timeout}}
+    timeout: '{{.Options.timeout}}',
+    {{- end}}
+    {{- if .Options.reflection}}
+    reflection: {{.Options.reflection}},
+    {{- end}}
+    {{- end}}
+  };
+
+  // Add authentication metadata if configured
+  {{- if eq .Target.AuthType "bearer"}}
+  {{- if .Target.BearerToken}}
+  connectOptions.metadata = {
+    'authorization': 'Bearer {{.Target.BearerToken}}',
+  };
+  {{- end}}
+  {{- else if eq .Target.AuthType "apikey"}}
+  {{- if .Target.APIKey}}
+  connectOptions.metadata = {
+    '{{if .Target.APIKeyHeader}}{{.Target.APIKeyHeader}}{{else}}x-api-key{{end}}': '{{.Target.APIKey}}',
+  };
+  {{- end}}
+  {{- end}}
+
+  client.connect('{{.Target.GRPCAddress}}', connectOptions);
+
+  {{- if .Target.Methods}}
+  // Select method based on weight
+  const method = selectMethod();
+  const fullMethodName = `{{.Target.Service}}/${method.name}`;
+  
+  const startTime = Date.now();
+  
+  try {
+    let response;
+    
+    // Handle streaming vs unary calls
+    if (method.stream) {
+      // Streaming call
+      const stream = client.invoke(fullMethodName, method.request);
+      
+      stream.on('data', (message) => {
+        streamMessageCount.add(1);
+        // console.log('Stream message received:', message);
+      });
+      
+      stream.on('end', () => {
+        const duration = Date.now() - startTime;
+        requestDuration.add(duration);
+        requestCount.add(1);
+      });
+      
+      stream.on('error', (err) => {
+        errorRate.add(1);
+        console.error('Stream error:', err.message);
+      });
+      
+      // Wait for stream to complete
+      sleep(1);
+      
+    } else {
+      // Unary call
+      response = client.invoke(fullMethodName, method.request);
+      
+      const duration = Date.now() - startTime;
+      requestDuration.add(duration);
+      requestCount.add(1);
+      
+      const result = check(response, {
+        'status is OK': (r) => r && r.status === grpc.StatusOK,
+        'response time < 1s': () => duration < 1000,
+        'response has message': (r) => r && r.message !== null,
+      });
+      
+      errorRate.add(!result);
+      
+      if (!result) {
+        console.error(`gRPC call failed: ${response ? response.status : 'no response'}`);
+      }
+    }
+  } catch (err) {
+    errorRate.add(1);
+    console.error('gRPC error:', err.message);
+  }
+  
+  {{- else}}
+  // Simple unary call example (when no methods are specified)
+  const request = { 
+    id: __VU, 
+    timestamp: Date.now(),
+    data: `request_from_vu_${__VU}_iter_${__ITER}`,
+  };
+  
+  const startTime = Date.now();
+  
+  try {
+    const fullMethodName = '{{.Target.Service}}/{{.Target.Methods.0.Name}}';
+    const response = client.invoke(fullMethodName, request);
+    
+    const duration = Date.now() - startTime;
+    requestDuration.add(duration);
+    requestCount.add(1);
+    
+    const result = check(response, {
+      'status is OK': (r) => r && r.status === grpc.StatusOK,
+      'response time < 1s': () => duration < 1000,
+    });
+    
+    errorRate.add(!result);
+    
+    if (!result) {
+      console.error(`gRPC call failed: ${response ? response.status : 'no response'}`);
+    }
+  } catch (err) {
+    errorRate.add(1);
+    console.error('gRPC error:', err.message);
+  }
+  {{- end}}
+
+  client.close();
+  sleep(0.1);
+}
+
+{{- if .Target.Methods}}
+// Methods configuration
+const methods = [
+  {{- range .Target.Methods}}
+  {
+    name: '{{.Name}}',
+    request: {{.Request}},
+    stream: {{if .Stream}}true{{else}}false{{end}},
+    weight: {{if .Weight}}{{.Weight}}{{else}}1{{end}},
+  },
+  {{- end}}
+];
+
+const totalWeight = methods.reduce((sum, m) => sum + m.weight, 0);
+
+function selectMethod() {
+  let random = Math.random() * totalWeight;
+  for (const method of methods) {
+    random -= method.weight;
+    if (random <= 0) {
+      return method;
+    }
+  }
+  return methods[0];
+}
+{{- end}}
+
+export function teardown() {
+  client.close();
+}
+
+export function handleSummary(data) {
+  let summary = '\n';
+  summary += `Test: {{.Name}}\n`;
+  summary += `Type: gRPC\n`;
+  summary += `Target: {{.Target.GRPCAddress}}\n`;
+  summary += `Service: {{.Target.Service}}\n`;
+  summary += `Duration: {{.Duration}}\n`;
+  summary += `VUs: {{.VUs}}\n\n`;
+  
+  if (data.metrics.grpc_requests) {
+    const reqValues = data.metrics.grpc_requests.values || {};
+    const total = reqValues.count ?? 0;
+    const rate = typeof reqValues.rate === 'number' ? reqValues.rate.toFixed(2) : '0.00';
+    summary += `Total Requests: ${total}\n`;
+    summary += `Request Rate: ${rate}/s\n`;
+  }
+  
+  if (data.metrics.grpc_request_duration) {
+    const durationValues = data.metrics.grpc_request_duration.values || {};
+    const avg = typeof durationValues.avg === 'number' ? durationValues.avg.toFixed(2) : '0.00';
+    const p95 = typeof durationValues['p(95)'] === 'number' ? durationValues['p(95)'].toFixed(2) : '0.00';
+    const p99 = typeof durationValues['p(99)'] === 'number' ? durationValues['p(99)'].toFixed(2) : '0.00';
+    summary += `Avg Duration: ${avg}ms\n`;
+    summary += `P95 Duration: ${p95}ms\n`;
+    summary += `P99 Duration: ${p99}ms\n`;
+  }
+  
+  if (data.metrics.grpc_errors) {
+    const errorValues = data.metrics.grpc_errors.values || {};
+    const errRateValue = typeof errorValues.rate === 'number' ? errorValues.rate * 100 : 0;
+    const errRate = errRateValue.toFixed(2);
+    summary += `Error Rate: ${errRate}%\n`;
+  }
+  
+  if (data.metrics.stream_messages) {
+    summary += `Stream Messages: ${data.metrics.stream_messages.values.count}\n`;
+  }
+  
+  console.log(summary);
+  return { 'stdout': summary };
+}
+
+// Setup to verify gRPC connection
+export function setup() {
+  console.log('Setting up gRPC test...');
+  console.log(`Target: {{.Target.GRPCAddress}}`);
+  console.log(`Service: {{.Target.Service}}`);
+  {{- if .Target.AuthType}}
+  console.log(`Authentication: {{.Target.AuthType}}`);
+  {{- end}}
+  
+  const testClient = new grpc.Client();
+  try {
+    const setupOptions = {
+      plaintext: {{if .Target.GRPCUseTLS}}false{{else}}true{{end}},
+      timeout: '5s',
+    };
+
+    {{- if eq .Target.AuthType "bearer"}}
+    {{- if .Target.BearerToken}}
+    setupOptions.metadata = {
+      'authorization': 'Bearer {{.Target.BearerToken}}',
+    };
+    {{- end}}
+    {{- else if eq .Target.AuthType "apikey"}}
+    {{- if .Target.APIKey}}
+    setupOptions.metadata = {
+      '{{if .Target.APIKeyHeader}}{{.Target.APIKeyHeader}}{{else}}x-api-key{{end}}': '{{.Target.APIKey}}',
+    };
+    {{- end}}
+    {{- end}}
+
+    testClient.connect('{{.Target.GRPCAddress}}', setupOptions);
+    console.log('✅ gRPC connection successful');
+    testClient.close();
+  } catch (err) {
+    console.warn('⚠️  gRPC connection check failed:', err.message);
+  }
+  
+  console.log('Setup complete');
+}

@@ -1,0 +1,20 @@
+{
+  "config": {
+    "name": "RabbitMQ Message Load Test",
+    "type": "rabbitmq",
+    "duration": "2m",
+    "vus": 25,
+    "target": {
+      "amqp_url": "amqp://guest:guest@localhost:5672/",
+      "exchange": "load_test_exchange",
+      "queue": "load_test_queue",
+      "routing_key": "test.messages",
+      "message_body": "{\"event\": \"test\", \"data\": {\"id\": 123, \"status\": \"active\"}}"
+    },
+    "thresholds": {
+      "publish_duration": ["p(95)<100"],
+      "publish_success": ["rate>0.95"]
+    }
+  }
+}
+

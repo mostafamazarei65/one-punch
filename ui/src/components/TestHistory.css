@@ -1,0 +1,117 @@
+.test-history {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.filter-bar {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.filter-btn {
+  padding: 0.5rem 1rem;
+  border: 2px solid #e0e0e0;
+  background: white;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.filter-btn:hover {
+  border-color: #FF7518;
+  color: #FF7518;
+}
+
+.filter-btn.active {
+  background: #FF7518;
+  border-color: #FF7518;
+  color: white;
+}
+
+.tests-table {
+  overflow-x: auto;
+}
+
+.tests-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.tests-table th {
+  background: #f8f9fa;
+  padding: 1rem;
+  text-align: left;
+  font-weight: 600;
+  color: #333;
+  border-bottom: 2px solid #e0e0e0;
+}
+
+.tests-table td {
+  padding: 1rem;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.tests-table tr:hover {
+  background: #f8f9fa;
+}
+
+.test-link {
+  color: #FF7518;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.test-link:hover {
+  text-decoration: underline;
+}
+
+.type-badge {
+  display: inline-block;
+  padding: 0.25rem 0.75rem;
+  background: #e0e0e0;
+  border-radius: 12px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.btn-sm {
+  padding: 0.4rem 0.8rem;
+  font-size: 0.85rem;
+}
+
+.empty-state {
+  text-align: center;
+  padding: 3rem;
+}
+
+.empty-state p {
+  font-size: 1.2rem;
+  color: #999;
+  margin-bottom: 1rem;
+}
+
+@media (max-width: 768px) {
+  .tests-table {
+    font-size: 0.85rem;
+  }
+  
+  .tests-table th,
+  .tests-table td {
+    padding: 0.5rem;
+  }
+  
+  .actions {
+    flex-direction: column;
+  }
+}
+

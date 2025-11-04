@@ -1,0 +1,297 @@
+import { check, sleep } from 'k6';
+import { Rate, Trend, Counter, Gauge } from 'k6/metrics';
+import http from 'k6/http';
+import ws from 'k6/ws';
+import { randomString, randomIntBetween } from 'https://jslib.k6.io/k6-utils/1.2.0/index.js';
+
+// Custom metrics for async flows
+const asyncOperationRate = new Rate('async_operation_success');
+const asyncDuration = new Trend('async_operation_duration');
+const operationCount = new Counter('async_operations');
+const activeConnections = new Gauge('active_connections');
+const errorRate = new Rate('async_errors');
+
+// Test configuration
+export const options = {
+  {{- if .Stages}}
+  stages: [
+    {{- range .Stages}}
+    { duration: '{{.Duration}}', target: {{.Target}} },
+    {{- end}}
+  ],
+  {{- else}}
+  vus: {{.VUs}},
+  duration: '{{.Duration}}',
+  {{- end}}
+  {{- if .Thresholds}}
+  thresholds: {
+    {{- range $key, $value := .Thresholds}}
+    '{{$key}}': [{{range $i, $v := $value}}{{if $i}}, {{end}}'{{$v}}'{{end}}],
+    {{- end}}
+  },
+  {{- else}}
+  thresholds: {
+    'async_operation_duration': ['p(95)<1000', 'p(99)<2000'],
+    'async_operation_success': ['rate>0.95'],
+    'async_errors': ['rate<0.05'],
+  },
+  {{- end}}
+};
+
+// Custom async flow configuration
+{{- if .Options}}
+const CONFIG = {{.Options}};
+{{- else}}
+const CONFIG = {
+  useWebSocket: false,
+  usePolling: false,
+  useEventStream: false,
+  complexFlow: true,
+};
+{{- end}}
+
+export default function () {
+  const startTime = Date.now();
+  
+  try {
+    if (CONFIG.complexFlow) {
+      // Complex async workflow
+      executeComplexAsyncFlow();
+    } else if (CONFIG.useWebSocket) {
+      // WebSocket-based async communication
+      executeWebSocketFlow();
+    } else if (CONFIG.useEventStream) {
+      // Server-Sent Events (SSE)
+      executeEventStreamFlow();
+    } else if (CONFIG.usePolling) {
+      // Polling-based async
+      executePollingFlow();
+    } else {
+      // Default async HTTP workflow
+      executeDefaultAsyncFlow();
+    }
+    
+    const duration = Date.now() - startTime;
+    asyncDuration.add(duration);
+    operationCount.add(1);
+    asyncOperationRate.add(1);
+    
+  } catch (err) {
+    console.error('Async operation error:', err);
+    errorRate.add(1);
+    asyncOperationRate.add(0);
+  }
+  
+  sleep(randomIntBetween(1, 3));
+}
+
+function executeComplexAsyncFlow() {
+  // Step 1: Initiate async operation
+  const initResponse = http.post('{{.Target.BaseURL}}/api/async/init', JSON.stringify({
+    operation: 'complex_task',
+    id: `task-${__VU}-${__ITER}`,
+    params: {
+      duration: randomIntBetween(100, 500),
+      complexity: 'high',
+    },
+  }), {
+    headers: { 'Content-Type': 'application/json' },
+  });
+  
+  check(initResponse, {
+    'init status is 202': (r) => r.status === 202,
+    'init has task id': (r) => r.json('taskId') !== undefined,
+  });
+  
+  if (initResponse.status !== 202) {
+    throw new Error('Failed to initiate async operation');
+  }
+  
+  const taskId = initResponse.json('taskId');
+  
+  // Step 2: Poll for completion
+  let completed = false;
+  let attempts = 0;
+  const maxAttempts = 20;
+  
+  while (!completed && attempts < maxAttempts) {
+    sleep(0.5);
+    attempts++;
+    
+    const statusResponse = http.get(`{{.Target.BaseURL}}/api/async/status/${taskId}`);
+    
+    check(statusResponse, {
+      'status check successful': (r) => r.status === 200,
+    });
+    
+    const status = statusResponse.json('status');
+    
+    if (status === 'completed') {
+      completed = true;
+      
+      // Step 3: Fetch result
+      const resultResponse = http.get(`{{.Target.BaseURL}}/api/async/result/${taskId}`);
+      
+      check(resultResponse, {
+        'result retrieved': (r) => r.status === 200,
+        'result has data': (r) => r.json('data') !== undefined,
+      });
+      
+    } else if (status === 'failed') {
+      throw new Error('Async operation failed');
+    }
+  }
+  
+  if (!completed) {
+    throw new Error('Async operation timeout');
+  }
+}
+
+function executeWebSocketFlow() {
+  const url = '{{.Target.BaseURL}}'.replace('http', 'ws') + '/ws';
+  
+  const response = ws.connect(url, {}, function (socket) {
+    activeConnections.add(1);
+    
+    socket.on('open', () => {
+      console.log('WebSocket connected');
+      
+      // Send initial message
+      socket.send(JSON.stringify({
+        type: 'subscribe',
+        channel: 'test-channel',
+        id: `${__VU}-${__ITER}`,
+      }));
+      
+      // Send periodic messages
+      for (let i = 0; i < 5; i++) {
+        sleep(1);
+        socket.send(JSON.stringify({
+          type: 'message',
+          data: randomString(50),
+          timestamp: Date.now(),
+        }));
+      }
+    });
+    
+    socket.on('message', (data) => {
+      console.log('Received:', data);
+      
+      check(data, {
+        'message received': (d) => d.length > 0,
+      });
+    });
+    
+    socket.on('error', (e) => {
+      console.error('WebSocket error:', e);
+      errorRate.add(1);
+    });
+    
+    socket.on('close', () => {
+      console.log('WebSocket closed');
+      activeConnections.add(-1);
+    });
+    
+    sleep(10);
+    socket.close();
+  });
+  
+  check(response, {
+    'ws connection established': (r) => r && r.status === 101,
+  });
+}
+
+function executeEventStreamFlow() {
+  // Server-Sent Events simulation
+  const response = http.get('{{.Target.BaseURL}}/api/events/stream', {
+    headers: {
+      'Accept': 'text/event-stream',
+    },
+    timeout: '30s',
+  });
+  
+  check(response, {
+    'sse connection ok': (r) => r.status === 200,
+    'has event data': (r) => r.body.includes('data:'),
+  });
+}
+
+function executePollingFlow() {
+  // Start background job
+  const jobResponse = http.post('{{.Target.BaseURL}}/api/jobs', JSON.stringify({
+    type: 'background_task',
+    duration: randomIntBetween(2, 5),
+  }), {
+    headers: { 'Content-Type': 'application/json' },
+  });
+  
+  const jobId = jobResponse.json('jobId');
+  
+  // Poll until complete
+  let polling = true;
+  let pollCount = 0;
+  
+  while (polling && pollCount < 10) {
+    sleep(1);
+    pollCount++;
+    
+    const statusResp = http.get(`{{.Target.BaseURL}}/api/jobs/${jobId}`);
+    const status = statusResp.json('status');
+    
+    if (status === 'completed' || status === 'failed') {
+      polling = false;
+    }
+  }
+}
+
+function executeDefaultAsyncFlow() {
+  // Simple async HTTP pattern
+  const tasks = [];
+  
+  // Fire multiple requests
+  for (let i = 0; i < 3; i++) {
+    const resp = http.get(`{{.Target.BaseURL}}/api/data/${randomIntBetween(1, 100)}`);
+    tasks.push(resp);
+  }
+  
+  // Check all responses
+  tasks.forEach((resp, idx) => {
+    check(resp, {
+      [`request ${idx} successful`]: (r) => r.status === 200,
+    });
+  });
+}
+
+export function handleSummary(data) {
+  let summary = '\n';
+  summary += `Test: {{.Name}}\n`;
+  summary += `Type: Custom Async Flow\n`;
+  summary += `Duration: {{.Duration}}\n`;
+  summary += `VUs: {{.VUs}}\n\n`;
+  
+  if (data.metrics.async_operations) {
+    const operationValues = data.metrics.async_operations.values || {};
+    const count = operationValues.count ?? 0;
+    const rate = typeof operationValues.rate === 'number' ? operationValues.rate.toFixed(2) : '0.00';
+    summary += `Async Operations: ${count}\n`;
+    summary += `Operations Rate: ${rate}/s\n`;
+  }
+  
+  if (data.metrics.async_operation_duration) {
+    const durationValues = data.metrics.async_operation_duration.values || {};
+    const avg = typeof durationValues.avg === 'number' ? durationValues.avg.toFixed(2) : '0.00';
+    const p95 = typeof durationValues['p(95)'] === 'number' ? durationValues['p(95)'].toFixed(2) : '0.00';
+    summary += `Avg Duration: ${avg}ms\n`;
+    summary += `P95 Duration: ${p95}ms\n`;
+  }
+  
+  if (data.metrics.async_operation_success) {
+    const successValues = data.metrics.async_operation_success.values || {};
+    const successRateValue = typeof successValues.rate === 'number' ? successValues.rate * 100 : 0;
+    const successRate = successRateValue.toFixed(2);
+    summary += `Success Rate: ${successRate}%\n`;
+  }
+  
+  console.log(summary);
+  return { 'stdout': summary };
+}

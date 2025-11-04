@@ -1,0 +1,35 @@
+{
+  "config": {
+    "name": "HTTP API Load Test",
+    "type": "http",
+    "duration": "2m",
+    "vus": 20,
+    "target": {
+      "base_url": "https://httpbin.org",
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/get",
+          "weight": 3
+        },
+        {
+          "method": "POST",
+          "path": "/post",
+          "body": "{\"test\": \"data\", \"timestamp\": 123456789}",
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "weight": 1
+        }
+      ],
+      "headers": {
+        "User-Agent": "LoadTestOrchestrator/1.0"
+      }
+    },
+    "thresholds": {
+      "http_req_duration": ["p(95)<500", "p(99)<1000"],
+      "http_req_failed": ["rate<0.1"]
+    }
+  }
+}
+

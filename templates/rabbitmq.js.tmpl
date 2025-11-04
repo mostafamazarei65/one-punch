@@ -1,0 +1,204 @@
+import { check, sleep } from 'k6';
+import { Rate, Trend, Counter } from 'k6/metrics';
+import { randomString } from 'https://jslib.k6.io/k6-utils/1.2.0/index.js';
+import exec from 'k6/x/exec';
+
+// Note: This requires xk6 with exec extension
+// Build with: xk6 build --with github.com/grafana/xk6-exec@latest
+// For native AMQP support, consider using k6 HTTP to interact with RabbitMQ Management API
+
+// Custom metrics
+const publishRate = new Rate('publish_success');
+const publishDuration = new Trend('publish_duration');
+const messageCount = new Counter('messages_published');
+const errorRate = new Rate('publish_errors');
+
+// Test configuration
+export const options = {
+  {{- if .Stages}}
+  stages: [
+    {{- range .Stages}}
+    { duration: '{{.Duration}}', target: {{.Target}} },
+    {{- end}}
+  ],
+  {{- else}}
+  vus: {{.VUs}},
+  duration: '{{.Duration}}',
+  {{- end}}
+  {{- if .Thresholds}}
+  thresholds: {
+    {{- range $key, $value := .Thresholds}}
+    '{{$key}}': [{{range $i, $v := $value}}{{if $i}}, {{end}}'{{$v}}'{{end}}],
+    {{- end}}
+  },
+  {{- else}}
+  thresholds: {
+    'publish_duration': ['p(95)<100', 'p(99)<200'],
+    'publish_success': ['rate>0.95'],
+    'publish_errors': ['rate<0.05'],
+  },
+  {{- end}}
+};
+
+// RabbitMQ configuration via Management API
+const RABBITMQ_HOST = '{{.Target.AMQPURL}}'.replace('amqp://', 'http://').replace(':5672', ':15672');
+const EXCHANGE = '{{.Target.Exchange}}';
+const QUEUE = '{{.Target.Queue}}';
+const ROUTING_KEY = '{{.Target.RoutingKey}}';
+
+{{- if .Target.MessageBody}}
+const MESSAGE_BODY = {{.Target.MessageBody}};
+{{- else}}
+const MESSAGE_BODY = null;
+{{- end}}
+
+// Extract credentials from AMQP URL
+function parseAMQPURL(url) {
+  // amqp://user:pass@host:port/vhost
+  const match = url.match(/amqp:\/\/([^:]+):([^@]+)@([^:\/]+)/);
+  if (match) {
+    return {
+      username: match[1],
+      password: match[2],
+      host: match[3],
+    };
+  }
+  return { username: 'guest', password: 'guest', host: 'localhost' };
+}
+
+const credentials = parseAMQPURL('{{.Target.AMQPURL}}');
+
+import http from 'k6/http';
+
+export default function () {
+  // Prepare message
+  const message = MESSAGE_BODY || {
+    id: `msg-${__VU}-${__ITER}`,
+    timestamp: Date.now(),
+    vu: __VU,
+    iteration: __ITER,
+    data: randomString(100),
+  };
+  
+  const messageString = typeof message === 'string' ? message : JSON.stringify(message);
+  
+  const startTime = Date.now();
+  
+  try {
+    // Publish message via RabbitMQ Management API
+    const publishURL = `${RABBITMQ_HOST}/api/exchanges/%2f/${EXCHANGE || 'amq.default'}/publish`;
+    
+    const payload = JSON.stringify({
+      properties: {
+        delivery_mode: 2,
+        content_type: 'application/json',
+        message_id: `${__VU}-${__ITER}`,
+      },
+      routing_key: ROUTING_KEY || QUEUE || '',
+      payload: messageString,
+      payload_encoding: 'string',
+    });
+    
+    const params = {
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Basic ' + encoding.b64encode(`${credentials.username}:${credentials.password}`),
+      },
+      timeout: '10s',
+    };
+    
+    const response = http.post(publishURL, payload, params);
+    
+    const duration = Date.now() - startTime;
+    publishDuration.add(duration);
+    
+    // Check result
+    const success = check(response, {
+      'message published': (r) => r.status === 200,
+      'routed successfully': (r) => r.json('routed') === true,
+      'publish time < 100ms': () => duration < 100,
+    });
+    
+    publishRate.add(success);
+    errorRate.add(!success);
+    
+    if (success) {
+      messageCount.add(1);
+    } else {
+      console.error(`Publish failed: ${response.status} - ${response.body}`);
+    }
+  } catch (err) {
+    console.error('RabbitMQ error:', err);
+    errorRate.add(1);
+    publishRate.add(0);
+  }
+  
+  // Think time between publishes
+  sleep(0.05);
+}
+
+import encoding from 'k6/encoding';
+
+export function handleSummary(data) {
+  let summary = '\n';
+  summary += `Test: {{.Name}}\n`;
+  summary += `Type: RabbitMQ\n`;
+  summary += `Duration: {{.Duration}}\n`;
+  summary += `VUs: {{.VUs}}\n\n`;
+  
+  if (data.metrics.messages_published) {
+    const publishedValues = data.metrics.messages_published.values || {};
+    const count = publishedValues.count ?? 0;
+    const rate = typeof publishedValues.rate === 'number' ? publishedValues.rate.toFixed(2) : '0.00';
+    summary += `Messages Published: ${count}\n`;
+    summary += `Publish Rate: ${rate}/s\n`;
+  }
+  
+  if (data.metrics.publish_duration) {
+    const durationValues = data.metrics.publish_duration.values || {};
+    const avg = typeof durationValues.avg === 'number' ? durationValues.avg.toFixed(2) : '0.00';
+    const p95 = typeof durationValues['p(95)'] === 'number' ? durationValues['p(95)'].toFixed(2) : '0.00';
+    summary += `Avg Publish Time: ${avg}ms\n`;
+    summary += `P95 Publish Time: ${p95}ms\n`;
+  }
+  
+  if (data.metrics.publish_success) {
+    const successValues = data.metrics.publish_success.values || {};
+    const successRateValue = typeof successValues.rate === 'number' ? successValues.rate * 100 : 0;
+    const successRate = successRateValue.toFixed(2);
+    summary += `Success Rate: ${successRate}%\n`;
+  }
+  
+  if (data.metrics.publish_errors) {
+    const errorValues = data.metrics.publish_errors.values || {};
+    const errRateValue = typeof errorValues.rate === 'number' ? errorValues.rate * 100 : 0;
+    const errRate = errRateValue.toFixed(2);
+    summary += `Error Rate: ${errRate}%\n`;
+  }
+  
+  console.log(summary);
+  return { 'stdout': summary };
+}
+
+// Setup function to verify RabbitMQ is accessible
+export function setup() {
+  console.log('Setting up RabbitMQ test...');
+  
+  const checkURL = `${RABBITMQ_HOST}/api/overview`;
+  const params = {
+    headers: {
+      'Authorization': 'Basic ' + encoding.b64encode(`${credentials.username}:${credentials.password}`),
+    },
+  };
+  
+  const response = http.get(checkURL, params);
+  
+  if (response.status === 200) {
+    console.log('✅ RabbitMQ connection successful');
+    console.log(`RabbitMQ Version: ${response.json('rabbitmq_version')}`);
+  } else {
+    console.warn(`⚠️  RabbitMQ check returned status ${response.status}`);
+  }
+  
+  console.log('Setup complete');
+}

@@ -1,0 +1,27 @@
+{
+  "config": {
+    "name": "REST API Load Test",
+    "type": "http",
+    "strategy": "load",
+    "duration": "5m",
+    "vus": 50,
+    "target": {
+      "base_url": "https://httpbin.org",
+      "endpoint": "/get",
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/get",
+          "weight": 3
+        },
+        {
+          "method": "POST",
+          "path": "/post",
+          "body": "{\"test\": \"data\"}",
+          "weight": 1
+        }
+      ]
+    }
+  }
+}
+

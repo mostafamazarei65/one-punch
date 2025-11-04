@@ -1,0 +1,38 @@
+{
+  "config": {
+    "name": "gRPC Test with Authentication",
+    "type": "grpc",
+    "strategy": "load",
+    "duration": "3m",
+    "vus": 15,
+    "target": {
+      "grpc_host": "grpc.example.com",
+      "grpc_port": "50051",
+      "service": "UserService",
+      "grpc_use_tls": true,
+      
+      "auth_type": "bearer",
+      "bearer_token": "your-grpc-bearer-token",
+      
+      "methods": [
+        {
+          "name": "GetUser",
+          "request": "{\"user_id\": 1}",
+          "stream": false,
+          "weight": 5
+        },
+        {
+          "name": "ListUsers",
+          "request": "{\"limit\": 10}",
+          "stream": true,
+          "weight": 2
+        }
+      ]
+    },
+    "thresholds": {
+      "grpc_req_duration": ["p(95)<400"],
+      "grpc_errors": ["rate<0.05"]
+    }
+  }
+}
+

@@ -1,0 +1,30 @@
+{
+  "config": {
+    "name": "HTTP API Test with API Key",
+    "type": "http",
+    "strategy": "load",
+    "duration": "2m",
+    "vus": 20,
+    "target": {
+      "base_url": "https://api.example.com",
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/v1/data",
+          "weight": 3
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/data",
+          "body": "{\"key\": \"value\"}",
+          "weight": 1
+        }
+      ],
+      
+      "auth_type": "apikey",
+      "api_key": "your-api-key-here",
+      "api_key_header": "X-API-Key"
+    }
+  }
+}
+

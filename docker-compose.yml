@@ -1,0 +1,100 @@
+# Production Docker Compose - Complete Stack
+# Backend API + Frontend + RabbitMQ
+
+services:
+  # Backend API Service
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: loadtest-backend
+    ports:
+      - "8081:8081"  # API Server
+      - "5665:5665"  # k6 Dashboard
+    environment:
+      - SERVER_ADDRESS=0.0.0.0:8081
+      - K6_BINARY_PATH=/app/k6
+      - DASHBOARD_HOST=0.0.0.0
+#      - DASHBOARD_PORT=5665
+      - DASHBOARD_PUBLIC_HOST=one-punch-grafana.tapsifood.cloud
+      - DASHBOARD_PUBLIC_SCHEME=https
+      - DASHBOARD_PUBLIC_PORT=443
+      - INFLUXDB_URL=http://influxdb:8086
+      - INFLUXDB_TOKEN=my-super-secret-auth-token
+      - INFLUXDB_ORG=loadtest
+      - INFLUXDB_BUCKET=k6
+    volumes:
+      - ./generated-tests:/app/generated-tests
+      - ./reports:/app/reports
+    restart: unless-stopped
+    networks:
+      - loadtest
+    depends_on:
+      - influxdb
+    healthcheck:
+      disable: true
+
+  # Frontend Service (React + Nginx)
+  frontend:
+    build: ./ui
+    container_name: loadtest-frontend
+    ports:
+      - "8888:8080"  # Frontend on port 3000
+    depends_on:
+      - backend
+    restart: unless-stopped
+    networks:
+      - loadtest
+    healthcheck:
+      disable: true
+
+  # RabbitMQ Service (for testing)
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: loadtest-rabbitmq
+    ports:
+      - "5672:5672"   # AMQP
+      - "15672:15672" # Management UI
+    environment:
+      - RABBITMQ_DEFAULT_USER=guest
+      - RABBITMQ_DEFAULT_PASS=guest
+    restart: unless-stopped
+    networks:
+      - loadtest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # InfluxDB for metrics persistence
+  influxdb:
+    image: influxdb:2.7-alpine
+    container_name: loadtest-influxdb
+    ports:
+      - "8086:8086"
+    environment:
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_USERNAME=admin
+      - DOCKER_INFLUXDB_INIT_PASSWORD=adminpassword
+      - DOCKER_INFLUXDB_INIT_ORG=loadtest
+      - DOCKER_INFLUXDB_INIT_BUCKET=k6
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=my-super-secret-auth-token
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+    restart: unless-stopped
+    networks:
+      - loadtest
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+networks:
+  loadtest:
+    driver: bridge
+
+volumes:
+  rabbitmq_data:
+  influxdb-data:

@@ -1,0 +1,21 @@
+{
+  "config": {
+    "name": "HTTP API Test with Authentication",
+    "type": "http",
+    "strategy": "load",
+    "duration": "2m",
+    "vus": 20,
+    "target": {
+      "base_url": "https://api.example.com",
+      "endpoint": "/api/v1/users",
+      
+      "auth_type": "bearer",
+      "bearer_token": "your-bearer-token-here"
+    },
+    "thresholds": {
+      "http_req_duration": ["p(95)<500", "p(99)<1000"],
+      "http_req_failed": ["rate<0.05"]
+    }
+  }
+}
+

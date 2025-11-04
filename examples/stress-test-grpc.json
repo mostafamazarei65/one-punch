@@ -1,0 +1,23 @@
+{
+  "config": {
+    "name": "gRPC Stress Test",
+    "type": "grpc",
+    "strategy": "stress",
+    "duration": "10m",
+    "vus": 10,
+    "max_vus": 100,
+    "target": {
+      "grpc_host": "localhost",
+      "grpc_port": "50051",
+      "service": "TestService",
+      "methods": [
+        {
+          "name": "GetData",
+          "request": "{\"id\": 1}",
+          "stream": false
+        }
+      ]
+    }
+  }
+}
+

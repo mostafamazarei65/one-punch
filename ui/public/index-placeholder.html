@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Load Test Orchestrator - API Mode</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .container {
+            background: white;
+            border-radius: 20px;
+            padding: 3rem;
+            max-width: 800px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+        h1 {
+            color: #667eea;
+            margin-bottom: 1rem;
+            font-size: 2.5rem;
+        }
+        .subtitle {
+            color: #666;
+            margin-bottom: 2rem;
+            font-size: 1.2rem;
+        }
+        .status {
+            background: #d4edda;
+            border: 1px solid #c3e6cb;
+            color: #155724;
+            padding: 1rem;
+            border-radius: 10px;
+            margin-bottom: 2rem;
+        }
+        .api-section {
+            background: #f8f9fa;
+            padding: 1.5rem;
+            border-radius: 10px;
+            margin-bottom: 1.5rem;
+        }
+        .api-section h3 {
+            color: #333;
+            margin-bottom: 1rem;
+        }
+        .endpoint {
+            background: white;
+            padding: 0.75rem;
+            margin: 0.5rem 0;
+            border-radius: 5px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9rem;
+        }
+        .method {
+            display: inline-block;
+            padding: 0.25rem 0.5rem;
+            border-radius: 4px;
+            font-weight: bold;
+            margin-right: 0.5rem;
+        }
+        .get { background: #61affe; color: white; }
+        .post { background: #49cc90; color: white; }
+        .delete { background: #f93e3e; color: white; }
+        a {
+            color: #667eea;
+            text-decoration: none;
+            font-weight: 600;
+        }
+        a:hover {
+            text-decoration: underline;
+        }
+        .build-ui {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            color: #856404;
+            padding: 1rem;
+            border-radius: 10px;
+            margin-top: 2rem;
+        }
+        code {
+            background: #f8f9fa;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-family: 'Courier New', monospace;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚀 Load Test Orchestrator</h1>
+        <p class="subtitle">HTTP • gRPC • RabbitMQ • Custom Async</p>
+        
+        <div class="status">
+            ✅ <strong>API Server Running</strong> - The backend is active and ready to receive requests!
+        </div>
+
+        <div class="api-section">
+            <h3>📡 Available API Endpoints</h3>
+            
+            <div class="endpoint">
+                <span class="method get">GET</span>
+                <a href="/api/v1/health" target="_blank">/api/v1/health</a>
+                - Health check
+            </div>
+            
+            <div class="endpoint">
+                <span class="method get">GET</span>
+                /api/v1/templates - List test templates
+            </div>
+            
+            <div class="endpoint">
+                <span class="method post">POST</span>
+                /api/v1/run-test - Start a load test
+            </div>
+            
+            <div class="endpoint">
+                <span class="method get">GET</span>
+                /api/v1/tests/:id/status - Get test status
+            </div>
+            
+            <div class="endpoint">
+                <span class="method get">GET</span>
+                /api/v1/tests - List all tests
+            </div>
+            
+            <div class="endpoint">
+                <span class="method delete">DELETE</span>
+                /api/v1/tests/:id/stop - Stop a test
+            </div>
+        </div>
+
+        <div class="api-section">
+            <h3>📚 Documentation</h3>
+            <p>See <a href="https://github.com/your-repo/README.md" target="_blank">API.md</a> for complete API documentation and examples.</p>
+        </div>
+
+        <div class="api-section">
+            <h3>🧪 Quick Test via cURL</h3>
+            <div class="endpoint">
+                curl http://localhost:8088/api/v1/health
+            </div>
+            <div class="endpoint">
+                curl http://localhost:8088/api/v1/templates
+            </div>
+        </div>
+
+        <div class="build-ui">
+            <h3 style="margin-bottom: 0.5rem;">💡 Want the Web UI?</h3>
+            <p>To enable the React web interface, build the UI:</p>
+            <div class="endpoint" style="margin-top: 1rem;">
+                cd ui && npm install && npm run build
+            </div>
+            <p style="margin-top: 0.5rem;">Then rebuild the Docker image to include the UI files.</p>
+        </div>
+    </div>
+</body>
+</html>
+

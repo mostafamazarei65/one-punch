@@ -1,0 +1,20 @@
+{
+  "config": {
+    "name": "RabbitMQ Event Load Test",
+    "type": "rabbitmq",
+    "strategy": "load",
+    "duration": "3m",
+    "vus": 30,
+    "target": {
+      "rabbitmq_host": "localhost",
+      "rabbitmq_port": "5672",
+      "rabbitmq_user": "guest",
+      "rabbitmq_pass": "guest",
+      "exchange": "events_exchange",
+      "queue": "events_queue",
+      "routing_key": "event.created",
+      "message_body": "{\"event_type\": \"user.created\", \"data\": {\"user_id\": 123}}"
+    }
+  }
+}
+

@@ -1,0 +1,31 @@
+{
+  "config": {
+    "name": "gRPC Service Test",
+    "type": "grpc",
+    "duration": "3m",
+    "vus": 15,
+    "target": {
+      "grpc_address": "grpc.test:50051",
+      "service": "TestService",
+      "methods": [
+        {
+          "name": "Echo",
+          "request": "{\"message\": \"Hello from k6\"}",
+          "stream": false,
+          "weight": 5
+        },
+        {
+          "name": "StreamData",
+          "request": "{\"count\": 10}",
+          "stream": true,
+          "weight": 1
+        }
+      ]
+    },
+    "thresholds": {
+      "grpc_req_duration": ["p(95)<300", "p(99)<600"],
+      "grpc_errors": ["rate<0.05"]
+    }
+  }
+}
+

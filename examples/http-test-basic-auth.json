@@ -1,0 +1,19 @@
+{
+  "config": {
+    "name": "HTTP API Test with Basic Auth",
+    "type": "http",
+    "strategy": "stress",
+    "duration": "5m",
+    "vus": 10,
+    "max_vus": 100,
+    "target": {
+      "base_url": "https://api.example.com",
+      "endpoint": "/api/v1/protected",
+      
+      "auth_type": "basic",
+      "basic_auth_user": "username",
+      "basic_auth_pass": "password"
+    }
+  }
+}
+
